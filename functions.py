@@ -563,35 +563,6 @@ def dataStructureSanityCheck(colvarInstances):
                         raise Exception("Stop here")
 
 
-'''
-def modColvarSprings(colvarFile,
-                                forceConstant,
-                                upperWallConstant,
-                                lowerWallConstant,
-                                sanityCheck = False):
-
-                colvarInstances = col2Colvar(colvarFile)
-
-                for colvarInstance in colvarInstances:
-                        colvarType = colvarInstance.determineType()
-
-                        if colvarType == 1:
-
-                                colvarInstance.harmonic.forceConstant = forceConstant
-
-                                if sanityCheck:
-                                        print("type 1 exec")
-
-                        elif colvarType == 2:
-
-                                colvarInstance.lowerwallconstant = lowerWallConstant
-                                colvarInstance.upperwallconstant = upperWallConstant
-
-                                if sanityCheck:
-                                        print("!!!")
-                                        print("type 2 exec")
-                                        raise Exception("No point in proceeding")
-'''
 
 def modColvarSprings(colvarInstance,
                                 forceConstant,
@@ -888,7 +859,7 @@ def proteinMembraneContacts2Parquet(protein,
                                         membrane,
                                         parquetPath,
 					proteinSelection = "protein",
-					membraneSelection = "segid MEMB",
+					membraneSelection = "segid MEMB and not name H*",
                                         sanityCheck = True):
 
         #I embeded the universe inside both the protein and membrane
@@ -903,7 +874,9 @@ def proteinMembraneContacts2Parquet(protein,
                 contactsDict = protein_membraneContacts(
                                         protein,
                                         membrane,
-                                        0)
+                                        0,
+					proteinSelection,
+					membraneSelection)
 
                 df = pd.DataFrame([contactsDict]).reset_index()
 
@@ -929,7 +902,9 @@ def proteinMembraneContacts2Parquet(protein,
                         contactsDict = protein_membraneContacts(
                                         protein,
                                         membrane,
-                                        index)
+                                        index,
+					proteinSelection,
+					membraneSelection)
 
                         newContactRow = pd.DataFrame([contactsDict]).reset_index()
 
@@ -976,51 +951,78 @@ def getSetOfObserved_atom_atomContactsFromParquet(parquetPath):
 
         return observedContacts
 
-
+#NOTE: PDBs start counting by 1,
+	#NOTE: your convention is fine, but keep it in consideration
 def getSetOfMacro_atom_atomContactsFromParquet(parquetPath, pdbPath):
 
-        #Getting contact data
-        contactParquet_pf = ParquetFile(parquetPath)
+	#Getting contact data
+	contactParquet_pf = ParquetFile(parquetPath)
 
-        #Collecting protein identifiers
-        pdbUniverse = MDAnalysis.Universe(pdbPath)
-        pdbProtein = objects.protein(pdbUniverse)
-        pdbMembrane = objects.membrane(pdbUniverse)
+	#Collecting protein identifiers
+	pdbUniverse = MDAnalysis.Universe(pdbPath)
+	pdbProtein = objects.protein(pdbUniverse)
+	pdbMembrane = objects.membrane(pdbUniverse)
 
-        #Collecting the respective atom domains
-        proteinDomain = pdbProtein.getAtomDomain()
-        membraneDomain = pdbMembrane.getAtomDomain()
+	#Collecting the respective atom domains
+	proteinDomain = pdbProtein.getAtomDomain()
+	membraneDomain = pdbMembrane.getAtomDomain()
 
-        #Collecting the set of observedContacts
-        observedContacts = getSetOfObserved_atom_atomContactsFromParquet(parquetPath)
+	#Collecting the set of observedContacts
+	observedContacts = getSetOfObserved_atom_atomContactsFromParquet(parquetPath)
+	#!
+	#ordered_contacts = sorted(
+	#		observedContacts,
+	#key=lambda pair: tuple(map(int, pair.split("_", 1))),
+	#)
+	#!
+	#print(ordered_contacts)
+	#raise Exception("Stop here")
 
-        proteinDomain = set(proteinDomain)
-        membraneDomain = set(membraneDomain)
-        labelsByIndex = {}
+	proteinDomain = set(proteinDomain)
+	membraneDomain = set(membraneDomain)
+	labelsByIndex = {}
 
-        def getAtomLabel(index):
-                if index in labelsByIndex:
-                        return labelsByIndex[index]
+	def getAtomLabel(index):
+		if index in labelsByIndex:
+			return labelsByIndex[index]
 
-                if index in proteinDomain:
-                        atom = pdbProtein.returnAtomFromIndex(index)
-                        label = f"{atom.resname}_{atom.resID}_{atom.name}"
-                elif index in membraneDomain:
-                        atom = pdbMembrane.returnAtomFromIndex(index)
-                        label = f"{atom.resname}_{atom.name}"
-                else:
-                        raise ValueError(f"Atom index {index} is outside the protein–membrane domain")
+		if index in proteinDomain:
+			atom = pdbProtein.returnAtomFromIndex(index)
+			label = f"{atom.resname}_{atom.resID}_{atom.name}"
+		elif index in membraneDomain:
+			atom = pdbMembrane.returnAtomFromIndex(index)
+			#print("!!!!!!!!!!!!!!!!!!!!!!")
+			mdaAtoms = pdbMembrane.universe.select_atoms("segid MEMB")
+			#print(dir(mdaAtoms[0]))
+			#print(mdaAtoms[0].ix)
+			#print(mdaAtoms[-1].ix)
+			#print(index - mdaAtoms[0].ix)
+			#print(mdaAtoms[index - mdaAtoms[0].ix].name)
+			#raise Exception("Stop here")
+			#print(f"mdaAtom {mdaAtomSelection.name}")
+			print("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^")
+			print(index)
+			print("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^")
+			label = f"{atom.resname}_{atom.name}"
+		else:
+			raise ValueError(f"Atom index {index} is outside the protein–membrane domain")
 
-                labelsByIndex[index] = label
-                return label
+		labelsByIndex[index] = label
+		return label
 
-        macroContacts = set()
-        for contact in tqdm(observedContacts):
-                i, j = map(int, contact.split("_", 1))
-                macroContacts.add(f"{getAtomLabel(i)}&{getAtomLabel(j)}")
-                print(f"{getAtomLabel(i)}&{getAtomLabel(j)}")
+	macroContacts = set()
+	#print(observedContacts)
+	#raise Exception("Stop here")
+	for contact in tqdm(observedContacts):
+		i, j = map(int, contact.split("_", 1))
+		print("//////////////////////")
+		print(i)
+		print(j)
+		macroContacts.add(f"{getAtomLabel(i + 1)}&{getAtomLabel(j + 1)}")
+		print(f"{getAtomLabel(i + 1)}&{getAtomLabel(j + 1)}")
+		print("//////////////////////")
 
-        return macroContacts
+	return macroContacts
 
 def getSumOfObservedContacts(protein, membrane, parquetPath):
 

@@ -492,13 +492,13 @@ class protein:
 
 	def getAtomDomain(self):
 
-                atomIndices = sorted([int(atom.index) for atom in self.atoms])
+		atomIndices = sorted([int(atom.index) for atom in self.atoms])
 
-                return atomIndices
+		return atomIndices
 
-        def returnAtomFromIndex(self, index):
-                atomIndices = self.getAtomDomain()
-                return self.atoms[index - 1 -atomIndices[0]]
+	def returnAtomFromIndex(self, index):
+		atomIndices = self.getAtomDomain()
+		return self.atoms[index - atomIndices[0]]
 
 
 #NOTE: the lipid subtypes are DPPC, SSM, CHL1, avoid DCLE
@@ -814,12 +814,14 @@ class membrane:
 
 	def getAtomDomain(self):
 
-                atomIndices = sorted([int(atom.index) for atom in self.atoms])
-                return atomIndices
+		atomIndices = sorted([int(atom.index) for atom in self.atoms])
+		return atomIndices
 
-        def returnAtomFromIndex(self, index):
-                atomIndices = self.getAtomDomain()
-                return self.atoms[index - 1 -atomIndices[0]]
+	def returnAtomFromIndex(self, index):
+		#atomIndices = self.getAtomDomain()
+		#return self.atoms[index - atomIndices[0]]
+		mdaAtom = self.universe.select_atoms(f"index {int(index)-1}")[0]
+		return atom(mdaAtom)
 		
 
 
