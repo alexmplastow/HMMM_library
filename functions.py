@@ -15,6 +15,9 @@ from fastparquet import write
 from fastparquet import ParquetFile
 import pyarrow
 
+from dataclasses import dataclass, fields
+from operator import attrgetter
+
 def getProteinCOMandLeafletZs(proteinInstance, membraneInstance):
 
         T = proteinInstance.getTinNs()
@@ -969,15 +972,6 @@ def getSetOfMacro_atom_atomContactsFromParquet(parquetPath, pdbPath):
 
 	#Collecting the set of observedContacts
 	observedContacts = getSetOfObserved_atom_atomContactsFromParquet(parquetPath)
-	#!
-	#ordered_contacts = sorted(
-	#		observedContacts,
-	#key=lambda pair: tuple(map(int, pair.split("_", 1))),
-	#)
-	#!
-	#print(ordered_contacts)
-	#raise Exception("Stop here")
-
 	proteinDomain = set(proteinDomain)
 	membraneDomain = set(membraneDomain)
 	labelsByIndex = {}
@@ -988,22 +982,11 @@ def getSetOfMacro_atom_atomContactsFromParquet(parquetPath, pdbPath):
 
 		if index in proteinDomain:
 			atom = pdbProtein.returnAtomFromIndex(index)
-			label = f"{atom.resname}_{atom.resID}_{atom.name}"
+			label = f"{atom.resname}_{atom.resID}_{atom.name}_{index}"
 		elif index in membraneDomain:
 			atom = pdbMembrane.returnAtomFromIndex(index)
-			#print("!!!!!!!!!!!!!!!!!!!!!!")
 			mdaAtoms = pdbMembrane.universe.select_atoms("segid MEMB")
-			#print(dir(mdaAtoms[0]))
-			#print(mdaAtoms[0].ix)
-			#print(mdaAtoms[-1].ix)
-			#print(index - mdaAtoms[0].ix)
-			#print(mdaAtoms[index - mdaAtoms[0].ix].name)
-			#raise Exception("Stop here")
-			#print(f"mdaAtom {mdaAtomSelection.name}")
-			print("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^")
-			print(index)
-			print("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^")
-			label = f"{atom.resname}_{atom.name}"
+			label = f"{atom.resname}_{atom.name}_{index}"
 		else:
 			raise ValueError(f"Atom index {index} is outside the protein–membrane domain")
 
@@ -1011,17 +994,10 @@ def getSetOfMacro_atom_atomContactsFromParquet(parquetPath, pdbPath):
 		return label
 
 	macroContacts = set()
-	#print(observedContacts)
-	#raise Exception("Stop here")
 	for contact in tqdm(observedContacts):
 		i, j = map(int, contact.split("_", 1))
-		print("//////////////////////")
-		print(i)
-		print(j)
 		macroContacts.add(f"{getAtomLabel(i + 1)}&{getAtomLabel(j + 1)}")
-		print(f"{getAtomLabel(i + 1)}&{getAtomLabel(j + 1)}")
-		print("//////////////////////")
-
+		
 	return macroContacts
 
 def getSumOfObservedContacts(protein, membrane, parquetPath):
@@ -1090,5 +1066,60 @@ def getALLproteinMembraneDataForUMAP(protein, membrane, outputCSV='Δd_z.csv'):
 
 	
 
-	
+def getSetOfMacro_atom_atomContactsFromParquetForResiduesOfInterestAsCSV(R552Parq, W603Parq, R647Parq, pdbFile, csvTmp):
+
+        R552Contacts = getSetOfMacro_atom_atomContactsFromParquet(
+                                                                R552Parq, pdbFile)
+        W603Contacts = getSetOfMacro_atom_atomContactsFromParquet(
+                                                                W603Parq, pdbFile)
+        R647Contacts = getSetOfMacro_atom_atomContactsFromParquet(
+                                                                R647Parq, pdbFile)
+
+        observedContacts = R552Contacts | W603Contacts | R647Contacts
+
+        #I had Chat write this one, because the code happens to be structured
+                #I'll put aside my sual skepticism of LLM code
+        @dataclass(init=False)
+        class Contact:
+                protein_atom_index: int
+                lipid_atom_index: int
+                protein_resname: str
+                protein_resid: int
+                protein_atom: str
+                lipid_resname: str
+                lipid_atom: str
+
+                def __init__(self, contact_string: str):
+                        protein_label, lipid_label = contact_string.split("&")
+
+                        (
+                        self.protein_resname,
+                        protein_resid,
+                        self.protein_atom,
+                        protein_atom_index,
+                        ) = protein_label.split("_")
+
+                        (
+                        self.lipid_resname,
+                        self.lipid_atom,
+                        lipid_atom_index,
+                        ) = lipid_label.split("_")
+
+                        self.protein_resid = int(protein_resid)
+                        self.protein_atom_index = int(protein_atom_index)
+                        self.lipid_atom_index = int(lipid_atom_index)
+
+
+        contacts = [Contact(contact_string) for contact_string in observedContacts]
+        contacts.sort(key=attrgetter("protein_atom_index", "lipid_atom_index"))
+
+        contacts_df = pd.DataFrame(
+        contacts,
+        columns=[f"{contact.protein_resname}_{contact.protein_resid}"
+                f"_{contact.protein_atom}_{contact.protein_atom_index}"
+                f"&{contact.lipid_resname}_{contact.lipid_atom}_"
+                f"{contact.lipid_atom_index}"
+                for contact in contacts],)
+        contacts_df.to_csv(csvTmp, index=False)
+
 	
