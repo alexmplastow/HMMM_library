@@ -954,6 +954,30 @@ def getSetOfObserved_atom_atomContactsFromParquet(parquetPath):
 
         return observedContacts
 
+global labelsByIndex
+labelsByIndex = {}
+def getAtomLabel(index, protein, membrane, proteinDomain, membraneDomain):
+
+	#proteinDomain = protein.getAtomDomain()
+	#membraneDomain = membrane.getAtomDomain()
+
+	if index in labelsByIndex:
+		return labelsByIndex[index]
+
+	if index in proteinDomain:
+		atom = protein.returnAtomFromIndex(index)
+		label = f"{atom.resname}_{atom.resID}_{atom.name}_{index}"
+	elif index in membraneDomain:
+		atom = membrane.returnAtomFromIndex(index)
+		mdaAtoms = membrane.universe.select_atoms("segid MEMB")
+		label = f"{atom.resname}_{atom.name}_{index}"
+	else:
+		raise ValueError(f"Atom index {index} is outside the protein–membrane domain")
+
+	labelsByIndex[index] = label
+	return label
+
+
 #NOTE: PDBs start counting by 1,
 	#NOTE: your convention is fine, but keep it in consideration
 def getSetOfMacro_atom_atomContactsFromParquet(parquetPath, pdbPath):
@@ -974,29 +998,17 @@ def getSetOfMacro_atom_atomContactsFromParquet(parquetPath, pdbPath):
 	observedContacts = getSetOfObserved_atom_atomContactsFromParquet(parquetPath)
 	proteinDomain = set(proteinDomain)
 	membraneDomain = set(membraneDomain)
-	labelsByIndex = {}
+	
+	#This variable needs to be global or bad things happen
+	#labelsByIndex = {}
 
-	def getAtomLabel(index):
-		if index in labelsByIndex:
-			return labelsByIndex[index]
-
-		if index in proteinDomain:
-			atom = pdbProtein.returnAtomFromIndex(index)
-			label = f"{atom.resname}_{atom.resID}_{atom.name}_{index}"
-		elif index in membraneDomain:
-			atom = pdbMembrane.returnAtomFromIndex(index)
-			mdaAtoms = pdbMembrane.universe.select_atoms("segid MEMB")
-			label = f"{atom.resname}_{atom.name}_{index}"
-		else:
-			raise ValueError(f"Atom index {index} is outside the protein–membrane domain")
-
-		labelsByIndex[index] = label
-		return label
-
+	#This is where the getAtomLabel function I moved would otherwise be defined
+		
+	
 	macroContacts = set()
 	for contact in tqdm(observedContacts):
 		i, j = map(int, contact.split("_", 1))
-		macroContacts.add(f"{getAtomLabel(i + 1)}&{getAtomLabel(j + 1)}")
+		macroContacts.add(f"{getAtomLabel(i + 1, pdbProtein, pdbMembrane, proteinDomain, membraneDomain)}&{getAtomLabel(j + 1, pdbProtein, pdbMembrane, proteinDomain, membraneDomain)}")
 		
 	return macroContacts
 
@@ -1163,7 +1175,7 @@ def populateObservedContactCSVwithContacts(R552Parq, W603Parq, R647Parq, pdbFile
                 return observedContcts_df
 
 
-        parquetContactData(R552Parq, observedContactsCSV)
+        parquetContactData(R552Parq, csvTmp)
 
         print(R552Contacts) 
         raise Exception("Stop here") 
