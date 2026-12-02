@@ -1234,6 +1234,5 @@ class block:
 		self.name = name
 		self.entries = entries if entries is not None else []
 
-	
 
 	
