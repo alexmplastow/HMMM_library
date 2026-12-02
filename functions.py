@@ -976,29 +976,30 @@ def getSetOfMacro_atom_atomContactsFromParquet(parquetPath, pdbPath):
 	membraneDomain = set(membraneDomain)
 	labelsByIndex = {}
 
-	def getAtomLabel(index):
-		if index in labelsByIndex:
-			return labelsByIndex[index]
-
-		if index in proteinDomain:
-			atom = pdbProtein.returnAtomFromIndex(index)
-			label = f"{atom.resname}_{atom.resID}_{atom.name}_{index}"
-		elif index in membraneDomain:
-			atom = pdbMembrane.returnAtomFromIndex(index)
-			mdaAtoms = pdbMembrane.universe.select_atoms("segid MEMB")
-			label = f"{atom.resname}_{atom.name}_{index}"
-		else:
-			raise ValueError(f"Atom index {index} is outside the protein–membrane domain")
-
-		labelsByIndex[index] = label
-		return label
-
 	macroContacts = set()
 	for contact in tqdm(observedContacts):
 		i, j = map(int, contact.split("_", 1))
 		macroContacts.add(f"{getAtomLabel(i + 1)}&{getAtomLabel(j + 1)}")
 		
 	return macroContacts
+
+def getAtomLabel(index):
+	if index in labelsByIndex:
+		return labelsByIndex[index]
+
+	if index in proteinDomain:
+		atom = pdbProtein.returnAtomFromIndex(index)
+		label = f"{atom.resname}_{atom.resID}_{atom.name}_{index}"
+	elif index in membraneDomain:
+		atom = pdbMembrane.returnAtomFromIndex(index)
+		mdaAtoms = pdbMembrane.universe.select_atoms("segid MEMB")
+		label = f"{atom.resname}_{atom.name}_{index}"
+	else:
+		raise ValueError(f"Atom index {index} is outside the protein–membrane domain")
+
+	labelsByIndex[index] = label
+	return label
+
 
 def getSumOfObservedContacts(protein, membrane, parquetPath):
 
@@ -1114,7 +1115,6 @@ def getSetOfMacro_atom_atomContactsFromParquetForResiduesOfInterestAsCSV(R552Par
         contacts.sort(key=attrgetter("protein_atom_index", "lipid_atom_index"))
 
         contacts_df = pd.DataFrame(
-        contacts,
         columns=[f"{contact.protein_resname}_{contact.protein_resid}"
                 f"_{contact.protein_atom}_{contact.protein_atom_index}"
                 f"&{contact.lipid_resname}_{contact.lipid_atom}_"
@@ -1122,4 +1122,49 @@ def getSetOfMacro_atom_atomContactsFromParquetForResiduesOfInterestAsCSV(R552Par
                 for contact in contacts],)
         contacts_df.to_csv(csvTmp, index=False)
 
-	
+def populateObservedContactCSVwithContacts(R552Parq, W603Parq, R647Parq, pdbFile, csvTmp):
+
+	R552Contacts = getSetOfMacro_atom_atomContactsFromParquet(
+							R552Parq, pdbFile)
+	W603Contacts = getSetOfMacro_atom_atomContactsFromParquet(
+							W603Parq, pdbFile)
+	R647Contacts = getSetOfMacro_atom_atomContactsFromParquet(
+							R647Parq, pdbFile)
+
+
+	observedContacts_df = pd.read_csv(csvTmp)
+
+	def parquetContactData(parquet, observedContacts_df):
+		
+		completedParquet_pf = ParquetFile(parquet)
+		completedParquet_df = completedParquet_pf.to_pandas()
+		
+		for frame, I, J, W in zip(completedParquet_df['frame'],
+					completedParquet_df['contact_i'],
+					completedParquet_df['contact_j'],
+					completedParquet_df['contact_weights']):
+		
+			contactLabel_weights = {}
+
+			for i, j, w in zip(I, J, W):
+				
+				iLabel = getAtomLabel(i)
+				jLabel = getAtomLabel(j)
+
+				contactLabel = f"{iLabel}&{jLabel}"
+
+				contactLabel_weights['contactLabel'] = w
+
+			observedContacts_df.loc[frame, 
+					list(contactLabel_weights)] = \
+					list(contactLabel_weights.values())
+
+		return observedContcts_df
+
+
+	parquetContactData(R552Parq, observedContactsCSV)
+
+	print(R552Contacts)
+	raise Exception("Stop here")
+	print(observedContacts)
+	raise Exception("Stop here")
