@@ -1134,50 +1134,94 @@ def getSetOfMacro_atom_atomContactsFromParquetForResiduesOfInterestAsCSV(R552Par
                 for contact in contacts],)
         contacts_df.to_csv(csvTmp, index=False)
 
-
+'''
 def populateObservedContactCSVwithContacts(R552Parq, W603Parq, R647Parq, pdbFile, csvTmp):
 
-        R552Contacts = getSetOfMacro_atom_atomContactsFromParquet(
-                                                        R552Parq, pdbFile)
-        W603Contacts = getSetOfMacro_atom_atomContactsFromParquet(
-                                                        W603Parq, pdbFile)
-        R647Contacts = getSetOfMacro_atom_atomContactsFromParquet(
-                                                        R647Parq, pdbFile)
+	R552Contacts = getSetOfMacro_atom_atomContactsFromParquet(
+			R552Parq, pdbFile)
+	W603Contacts = getSetOfMacro_atom_atomContactsFromParquet(
+			W603Parq, pdbFile)
+	R647Contacts = getSetOfMacro_atom_atomContactsFromParquet(
+			R647Parq, pdbFile)
 
 
-        observedContacts_df = pd.read_csv(csvTmp)
+	observedContacts_df = pd.read_csv(csvTmp)
 
-        def parquetContactData(parquet, observedContacts_df):
+	protein = objects.protein(MDAnalysis.Universe(pdbFile))
+	membrane = objects.membrane(MDAnalysis.Universe(pdbFile))
+
+	def parquetContactData(parquet, observedContacts_df, protein, membrane):
                 
-                completedParquet_pf = ParquetFile(parquet)
-                completedParquet_df = completedParquet_pf.to_pandas()
+		completedParquet_pf = ParquetFile(parquet)
+		completedParquet_df = completedParquet_pf.to_pandas()
 
-                for frame, I, J, W in zip(completedParquet_df['frame'],
-                                        completedParquet_df['contact_i'],
-                                        completedParquet_df['contact_j'],
-                                        completedParquet_df['contact_weights']):
-                
-                        contactLabel_weights = {}
+		proteinDomain = protein.getAtomDomain()
+		membraneDomain = membrane.getAtomDomain()
 
-                        for i, j, w in zip(I, J, W):
+		for frame, I, J, W in tqdm(zip(completedParquet_df['frame'],
+				completedParquet_df['contact_i'],
+				completedParquet_df['contact_j'],
+				completedParquet_df['contact_weights'])):
 
-                                iLabel = getAtomLabel(i)
-                                jLabel = getAtomLabel(j) 
+			contactLabel_weights = {}
 
-                                contactLabel = f"{iLabel}&{jLabel}"
+			for i, j, w in zip(I, J, W):
 
-                                contactLabel_weights['contactLabel'] = w
-
-                        observedContacts_df.loc[frame,
-                                        list(contactLabel_weights)] = \
-                                        list(contactLabel_weights.values())
-
-                return observedContcts_df
+				iLabel = getAtomLabel(i + 1, protein, membrane, proteinDomain, membraneDomain)
+				jLabel = getAtomLabel(j + 1, protein, membrane, proteinDomain, membraneDomain)
 
 
-        parquetContactData(R552Parq, csvTmp)
+				contactLabel = f"{iLabel}&{jLabel}"
 
-        print(R552Contacts) 
-        raise Exception("Stop here") 
-        print(observedContacts)
-        raise Exception("Stop here")
+				contactLabel_weights['contactLabel'] = w
+
+				observedContacts_df.loc[frame,
+						list(contactLabel_weights)] = \
+						list(contactLabel_weights.values())
+
+		return observedContcts_df
+
+
+	parquetContactData(R552Parq, observedContacts_df, protein, membrane)
+
+	print(R552Contacts) 
+	raise Exception("Stop here") 
+	print(observedContacts)
+	raise Exception("Stop here")
+'''
+
+def populateObservedContactCSVwithContacts(
+	R552Parq, W603Parq, R647Parq, csvTmp, outputCSV
+):
+	columns = pd.read_csv(csvTmp, nrows=0).columns
+
+	# CSV labels use one-based indices. Parquet uses zero-based indices.
+	columnByPair = {}
+	for columnNumber, label in enumerate(columns):
+		proteinLabel, lipidLabel = label.split("&", 1)
+		i = int(proteinLabel.rsplit("_", 1)[-1]) - 1
+		j = int(lipidLabel.rsplit("_", 1)[-1]) - 1
+		columnByPair[i, j] = columnNumber
+
+	fields = ["frame", "contact_i", "contact_j", "contact_weights"]
+	contactTables = [
+		ParquetFile(path).to_pandas(columns=fields)
+		for path in (R552Parq, W603Parq, R647Parq)
+	]
+
+	frames = sorted({frame for table in contactTables for frame in table["frame"]})
+	rowByFrame = {frame: row for row, frame in enumerate(frames)}
+	weights = np.full((len(frames), len(columns)), np.nan)
+
+	for table in contactTables:
+		for frame, iAtoms, jAtoms, contactWeights in tqdm(
+			table.itertuples(index=False, name=None), total=len(table)
+		):
+			columnNumbers = [columnByPair[i, j] for i, j in zip(iAtoms, jAtoms)]
+			weights[rowByFrame[frame], columnNumbers] = contactWeights
+
+	result = pd.DataFrame(
+		weights, index=pd.Index(frames, name="frame"), columns=columns
+	)
+	result.to_csv(outputCSV)
+	return result
